@@ -122,6 +122,7 @@ function settleComp() {
             shutterPhase: comp.shutterPhase,
             layerCount: comp.numLayers,
             selectedCount: sel.length,
+            id: comp.id || null, selectedIndex: sel.length===1 ? sel[0].index : 0, selectionKey: stSelectionKey(comp), selectedName: sel.length===1 ? sel[0].name : "",
             markerCount: markerCount,
             aeVersion: app.version
         });
@@ -372,8 +373,7 @@ function settleReduce(optsJson) {
         var sel = comp.selectedLayers;
         if (sel.length === 0) return stFail('Select the layers you want to reduce.');
 
-        // eval is the ES3-friendly way in; the payload is written by this panel.
-        var opts = eval('(' + optsJson + ')');
+        var opts = stParseJSON(optsJson);
         var tol = Number(opts.tolerance) || 1;
         var smooth = opts.smooth === true;
 
@@ -430,7 +430,6 @@ function settleReduce(optsJson) {
         // The inner finally already closed the group in the normal path. If we
         // land here before it opened, closing again throws and buries the real
         // error, which is the one worth reporting.
-        try { app.endUndoGroup(); } catch (e) {}
         return stFail(err.toString());
     }
 }
@@ -458,7 +457,6 @@ function settleSaveSetup(jsonStr) {
         }
         return stJSON({ ok: true });
     } catch (err) {
-        try { app.endUndoGroup(); } catch (e) {}
         return stFail(err.toString());
     }
 }
@@ -488,7 +486,63 @@ var ST_BODY_OPEN = '[SETTLE_BODY]';
 var ST_BODY_CLOSE = '[/SETTLE_BODY]';
 
 function stParseJSON(text) {
-    return eval('(' + text + ')');
+    // Comments travel with project files. Read data without executing scripts.
+    var i = 0, str = String(text);
+    function fail() { throw new Error("Invalid Settle data at " + i); }
+    function space() { while (/\s/.test(str.charAt(i))) i++; }
+    function quoted() {
+        if (str.charAt(i++) !== '"') fail();
+        var out = '', escapes = {'"':'"', '\\':'\\', '/':'/', b:'\b', f:'\f', n:'\n', r:'\r', t:'\t'};
+        while (i < str.length) {
+            var c = str.charAt(i++);
+            if (c === '"') return out;
+            if (c === '\\') {
+                c = str.charAt(i++);
+                if (c === 'u') {
+                    var h = str.substr(i,4);
+                    if (!/^[0-9a-fA-F]{4}$/.test(h)) fail();
+                    out += String.fromCharCode(parseInt(h,16)); i += 4;
+                } else if (escapes.hasOwnProperty(c)) out += escapes[c];
+                else fail();
+            } else out += c;
+        }
+        fail();
+    }
+    function read(depth) {
+        if (depth > 24) fail();
+        space();
+        var c = str.charAt(i), k, j;
+        if (c === '"') return quoted();
+        if (c === '[' || c === '{') {
+            var list = c === '[', obj = list ? [] : {}, stop = list ? ']' : '}';
+            i++; space();
+            if (str.charAt(i) === stop) { i++; return obj; }
+            while (i < str.length) {
+                if (list) obj.push(read(depth+1));
+                else {
+                    k = quoted();
+                    if (k === '__proto__' || k === 'constructor' || k === 'hasOwnProperty') fail();
+                    space(); if (str.charAt(i++) !== ':') fail();
+                    obj[k] = read(depth+1);
+                }
+                space(); c = str.charAt(i++);
+                if (c === stop) return obj;
+                if (c !== ',') fail();
+                space();
+            }
+            fail();
+        }
+        if (str.substr(i,4) === 'true') { i+=4; return true; }
+        if (str.substr(i,5) === 'false') { i+=5; return false; }
+        if (str.substr(i,4) === 'null') { i+=4; return null; }
+        j=i;
+        while (/[0-9eE.+-]/.test(str.charAt(i))) i++;
+        if (j === i || !isFinite(Number(str.substring(j,i)))) fail();
+        return Number(str.substring(j,i));
+    }
+    var result = read(0); space();
+    if (i !== str.length) fail();
+    return result;
 }
 
 function stGetBodyConfig(layer) {
@@ -530,15 +584,36 @@ function stClearBodyConfig(layer) {
     layer.comment = stStripBodyConfig(layer.comment);
 }
 
+function stSelectionKey(comp) {
+    var ids=[comp.id || comp.name], sel=comp.selectedLayers;
+    for(var i=0;i<sel.length;i++) ids.push(sel[i].id || (sel[i].index+'-'+sel[i].name));
+    return ids.join('|');
+}
+function stNumber(v,lo,hi,defaultValue) {
+    return v===undefined || v===null || !isFinite(Number(v)) ? defaultValue : Math.max(lo,Math.min(hi,Number(v)));
+}
 function stNormaliseBodyConfig(raw) {
     var type = String(raw.bodyType || 'dynamic');
     if (type !== 'static' && type !== 'kinematic') type = 'dynamic';
-    var shape = raw.shape === 'circle' ? 'circle' : 'box';
+    var shape = raw.shape === 'mask' ? 'mask' : raw.shape === 'circle' ? 'circle' : 'box';
     return {
         bodyType: type,
+        presetKey: String(raw.presetKey||""),
         preset: String(raw.preset || (type === 'static' ? 'Passive surface' : 'Custom')),
         color: String(raw.color || '#78dec4'),
         shape: shape,
+        sizeX: stNumber(raw.sizeX,1,500,100), sizeY: stNumber(raw.sizeY,1,500,100),
+        shiftX: stNumber(raw.shiftX,-16000,16000,0), shiftY: stNumber(raw.shiftY,-16000,16000,0),
+        channel: stNumber(raw.channel,0,3,0),
+        effect: type==='dynamic' ? 'solid' : String(raw.effect || 'solid'),
+        power: stNumber(raw.power,-5000,5000,0),
+        influence: stNumber(raw.influence,0,100,0),
+        target: stNumber(raw.target,-2147483647,2147483647,0),
+        strength: stNumber(raw.strength,1,100,30),
+        delay: Math.max(0, Math.round(Number(raw.delay)||0)),
+        link: /^(spring|rod|trigger|portal)$/.test(raw.link) ? raw.link : 'free',
+        pinX: Number(raw.pinX)||0,
+        pinY: isFinite(Number(raw.pinY)) ? Number(raw.pinY) : -160,
         density: Math.max(0.01, Number(raw.density) || 1),
         bounce: Math.max(0, Math.min(1, Number(raw.bounce) || 0)),
         friction: Math.max(0, Math.min(1, Number(raw.friction) || 0)),
@@ -564,7 +639,12 @@ function settleApplyBody(configJson) {
         var selected = comp.selectedLayers;
         if (selected.length === 0) return stFail('Select one or more layers first.');
 
-        var config = stNormaliseBodyConfig(stParseJSON(configJson));
+        var raw = stParseJSON(configJson);
+        if(raw.selectionKey && raw.selectionKey!==stSelectionKey(comp)) return stFail('AE selection changed. Refresh before applying.');
+        if((raw.link==='trigger'||raw.effect==='portal') && !raw.target)return stFail('Choose a target in Connect to.');
+        if(raw.target && (selected[0].id || -selected[0].index)===raw.target)return stFail('Choose a different target.');
+        if(raw.target && selected.length>1) return stFail('Connect one layer at a time.');
+        var config = stNormaliseBodyConfig(raw);
         var count = 0;
         var baseSeed = config.seed;
         var skipped = [];
@@ -572,8 +652,8 @@ function settleApplyBody(configJson) {
         try {
             for (var i = 0; i < selected.length; i++) {
                 var layer = selected[i];
-                if (!stIsSimulatable(layer)) {
-                    skipped.push(layer.name);
+                if (!stIsSimulatable(layer) || layer.locked || layer.parent || layer.hasVideo === false || layer.nullLayer || layer.adjustmentLayer || layer.enabled === false) {
+                    skipped.push(layer.name + ' (use unlocked, visible, unparented artwork)');
                     continue;
                 }
                 if (layer.threeDLayer === true) {
@@ -581,7 +661,8 @@ function settleApplyBody(configJson) {
                     continue;
                 }
                 var layerConfig = stNormaliseBodyConfig(config);
-                layerConfig.seed = Math.abs((baseSeed + layer.index * 1009) % 999999) || 1;
+                layerConfig.delay += i * Math.max(0, Math.round(Number(raw.stagger)||0));
+                layerConfig.seed = selected.length === 1 && raw.keepSeed ? baseSeed : Math.abs((baseSeed + layer.index * 1009) % 999999) || 1;
                 stSetBodyConfig(layer, layerConfig);
                 count++;
             }
@@ -592,23 +673,23 @@ function settleApplyBody(configJson) {
         if (count === 0) return stFail('No compatible 2D layers were selected.');
         return stJSON({ ok: true, count: count, skipped: skipped });
     } catch (err) {
-        try { app.endUndoGroup(); } catch (e) {}
         return stFail(err.toString());
     }
 }
 
-function settleRemoveBody() {
+function settleRemoveBody(request) {
     try {
         var comp = stActiveComp();
         if (!comp) return stFail('Open a composition first.');
         var selected = comp.selectedLayers;
         if (selected.length === 0) return stFail('Select one or more layers first.');
 
+        if(request && stParseJSON(request).selectionKey!==stSelectionKey(comp)) return stFail('AE selection changed. Refresh before removing.');
         var count = 0;
         app.beginUndoGroup('Settle: remove physics settings');
         try {
             for (var i = 0; i < selected.length; i++) {
-                if (stGetBodyConfig(selected[i])) {
+                if (!selected[i].locked && stGetBodyConfig(selected[i])) {
                     stClearBodyConfig(selected[i]);
                     count++;
                 }
@@ -618,7 +699,6 @@ function settleRemoveBody() {
         }
         return stJSON({ ok: true, count: count });
     } catch (err) {
-        try { app.endUndoGroup(); } catch (e) {}
         return stFail(err.toString());
     }
 }
@@ -637,7 +717,7 @@ function settleBodyList() {
                 name: layer.name,
                 bodyType: config.bodyType,
                 preset: config.preset,
-                color: config.color
+                layerId: layer.id || -layer.index, config: config, color: config.color
             });
         }
         return stJSON({ ok: true, rows: rows });
@@ -661,8 +741,8 @@ function stLayerSceneState(layer, time) {
     var scale = transform.property('ADBE Scale').valueAtTime(time, false);
     var anchor = transform.property('ADBE Anchor Point').valueAtTime(time, false);
     var rect = layer.sourceRectAtTime(time, false);
-    var sx = Math.abs(scale[0]) / 100;
-    var sy = Math.abs(scale[1]) / 100;
+    var sx = scale[0] / 100;
+    var sy = scale[1] / 100;
     var offsetX = (rect.left + rect.width / 2 - anchor[0]) * sx;
     var offsetY = (rect.top + rect.height / 2 - anchor[1]) * sy;
     var rotated = stRotateVector(offsetX, offsetY, rotation);
@@ -670,11 +750,34 @@ function stLayerSceneState(layer, time) {
         x: position[0] + rotated[0],
         y: position[1] + rotated[1],
         angle: rotation,
-        width: Math.max(2, rect.width * sx),
-        height: Math.max(2, rect.height * sy),
+        width: Math.max(2, rect.width * Math.abs(sx)),
+        height: Math.max(2, rect.height * Math.abs(sy)),
         offsetX: offsetX,
         offsetY: offsetY
     };
+}
+
+function stMask(layer,time) {
+    var group = layer.property('ADBE Mask Parade');
+    if (!group || !group.numProperties) throw new Error('Draw a closed mask first.');
+    var path = group.property(1).property('ADBE Mask Shape').valueAtTime(time,false);
+    if (!path.closed || path.vertices.length < 3) throw new Error('Close the first mask.');
+    var transform = stTransform(layer);
+    var scale = transform.property('ADBE Scale').valueAtTime(time,false);
+    var anchor = transform.property('ADBE Anchor Point').valueAtTime(time,false);
+    var v = path.vertices, ins = path.inTangents, outs = path.outTangents, points = [];
+    for (var i=0;i<v.length;i++) {
+        var j=(i+1)%v.length;
+        for (var n=0;n<8;n++) {
+            var t=n/8, u=1-t, point=[];
+            for (var d=0;d<2;d++) {
+                var a=v[i][d], b=v[j][d];
+                point.push((a*u*u*u+3*u*u*t*(a+outs[i][d])+3*u*t*t*(b+ins[j][d])+b*t*t*t-anchor[d])*scale[d]/100);
+            }
+            points.push({x:point[0],y:point[1]});
+        }
+    }
+    return points;
 }
 
 function settlePhysicsScene(optionsJson) {
@@ -690,7 +793,8 @@ function settlePhysicsScene(optionsJson) {
 
         var duration = end - start;
         var frameCount = Math.round(duration / comp.frameDuration);
-        if (frameCount > 3600) return stFail('The work area is longer than 3600 frames. Shorten it before previewing.');
+        if (frameCount < 1) return stFail('Choose at least one full frame.');
+        if (!options.layout && frameCount > 3600) return stFail('The work area is longer than 3600 frames. Shorten it before previewing.');
 
         var bodies = [];
         var problems = [];
@@ -698,6 +802,7 @@ function settlePhysicsScene(optionsJson) {
         for (var i = 1; i <= comp.numLayers; i++) {
             var layer = comp.layer(i);
             var config = stGetBodyConfig(layer);
+            if (options.draft && layer.selected && options.draft.selectionKey===stSelectionKey(comp)) config=stNormaliseBodyConfig(options.draft);
             if (!config) continue;
 
             if (!stIsSimulatable(layer) || layer.threeDLayer === true) {
@@ -724,6 +829,18 @@ function settlePhysicsScene(optionsJson) {
                 dynamicCount++;
             }
 
+            if (layer.locked || layer.enabled === false || layer.hasVideo === false || layer.nullLayer || layer.adjustmentLayer) {
+                problems.push(layer.name + ' needs to be visible, unlocked artwork'); continue;
+            }
+            if (layer.inPoint > start + 0.00001 || layer.outPoint < end - 0.00001) {
+                problems.push(layer.name + ' must span the preview. Shorten the work area.'); continue;
+            }
+            if (transform.property('ADBE Scale').isTimeVarying || transform.property('ADBE Anchor Point').isTimeVarying) {
+                problems.push(layer.name + ' needs constant Scale and Anchor Point. Precompose it.'); continue;
+            }
+            if (config.bodyType === 'static' && (position.isTimeVarying || rotation.isTimeVarying)) {
+                problems.push(layer.name + ' moves. Use Follow AE instead of Fixed.'); continue;
+            }
             var state;
             try {
                 state = stLayerSceneState(layer, start);
@@ -739,6 +856,13 @@ function settlePhysicsScene(optionsJson) {
                 preset: config.preset,
                 color: config.color,
                 shape: config.shape,
+                sizeX:config.sizeX || 100, sizeY:config.sizeY || 100,
+                shiftX:config.shiftX || 0, shiftY:config.shiftY || 0,
+                effect:config.effect || 'solid', power:config.power || 0, influence:config.influence || 0,
+                channel:config.channel || 0, target:config.target || 0, strength:config.strength || 30,
+                layerId: layer.id || -layer.index, delay: config.delay || 0,
+                link: config.link || 'free', pinX:config.pinX || 0, pinY:config.pinY,
+                mask: config.shape === 'mask' ? stMask(layer,start) : null,
                 density: config.density,
                 bounce: config.bounce,
                 friction: config.friction,
@@ -764,7 +888,7 @@ function settlePhysicsScene(optionsJson) {
                 path: null
             };
 
-            if (config.bodyType === 'kinematic') {
+            if (!options.layout && config.bodyType === 'kinematic') {
                 body.path = [];
                 for (var frame = 0; frame <= frameCount; frame++) {
                     var sampleTime = start + frame * comp.frameDuration;
@@ -778,16 +902,17 @@ function settlePhysicsScene(optionsJson) {
                 }
             }
             bodies.push(body);
+            if (!options.layout && bodies.length * frameCount > 120000) return stFail('Use a shorter work area or fewer layers for this preview.');
         }
 
         if (problems.length > 0) return stFail(problems.join(' | '));
-        if (bodies.length === 0) return stFail('Configure layers in the Bodies tab first.');
-        if (dynamicCount === 0) return stFail('At least one configured layer must be Dynamic.');
+        if (bodies.length === 0) return stFail('Select artwork in AE and apply a role in Layers.');
+        if (!options.layout && dynamicCount === 0) return stFail('At least one configured layer must use Move.');
 
         return stJSON({
             ok: true,
             scene: {
-                name: comp.name,
+                compId: comp.id || null, name: comp.name,
                 width: comp.width,
                 height: comp.height,
                 fps: comp.frameRate,
@@ -818,12 +943,16 @@ function stRemoveKeysInRange(prop, start, end) {
     }
 }
 
-function stSetLinearKeys(prop) {
+function stSetLinearKeys(prop, start, end) {
     for (var i = 1; i <= prop.numKeys; i++) {
         try {
-            prop.setInterpolationTypeAtKey(i,
-                KeyframeInterpolationType.LINEAR,
-                KeyframeInterpolationType.LINEAR);
+            if (prop.keyTime(i) < start-0.00001 || prop.keyTime(i) > end+0.00001) continue;
+            prop.setInterpolationTypeAtKey(i,KeyframeInterpolationType.LINEAR,KeyframeInterpolationType.LINEAR);
+            if (prop.isSpatial) {
+                prop.setSpatialAutoBezierAtKey(i,false);
+                prop.setSpatialContinuousAtKey(i,false);
+                prop.setSpatialTangentsAtKey(i,[0,0],[0,0]);
+            }
         } catch (e) {}
     }
 }
@@ -840,8 +969,39 @@ function settleBake(payloadJson) {
         var totalKeys = 0;
         var layerCount = 0;
 
+        if (payload.source) {
+            var fresh = settlePhysicsScene(stJSON(payload.options));
+            if (fresh !== payload.source) return stFail('Composition or settings changed. Run Preview again.');
+        }
+        for (var j=0;j<payload.bodies.length;j++) {
+            var item=payload.bodies[j], target=comp.layer(item.index);
+            if (!target || target.locked || target.name !== item.name || !stGetBodyConfig(target) ||
+                stGetBodyConfig(target).bodyType !== 'dynamic' || !item.positions.length ||
+                item.positions.length !== item.rotations.length) return stFail('Check the layer selection and preview again.');
+            for (var z=0;z<item.positions.length;z++) {
+                if (!stIsArr(item.positions[z]) || typeof item.positions[z][0] !== 'number' ||
+                    typeof item.positions[z][1] !== 'number' || typeof item.rotations[z] !== 'number') return stFail('Invalid motion. Reduce forces.');
+            }
+        }
+        var marked=0;
         app.beginUndoGroup('Settle: bake physics');
         try {
+            if (payload.copy) {
+                var originalName=comp.name, originalComp=comp;
+                comp=comp.duplicate();
+                comp.name=originalName + ' - Settle';
+                // Duplicate layers have new AE IDs. Reconnect only inside the copy.
+                var sourceComp=originalComp;
+                for (var ci=1;ci<=comp.numLayers;ci++) {
+                    var copied=comp.layer(ci), cfg=stGetBodyConfig(copied);
+                    if (!cfg || !cfg.target || cfg.target<0) continue;
+                    for(var si=1;si<=sourceComp.numLayers;si++) {
+                        if(sourceComp.layer(si).id===cfg.target) {
+                            cfg.target=comp.layer(si).id; stSetBodyConfig(copied,cfg); break;
+                        }
+                    }
+                }
+            }
             for (var b = 0; b < payload.bodies.length; b++) {
                 var data = payload.bodies[b];
                 var layer = comp.layer(Number(data.index));
@@ -861,15 +1021,24 @@ function settleBake(payloadJson) {
 
                 var times = [];
                 for (var f = 0; f < data.positions.length; f++) {
-                    times.push(start + f * frameDuration);
+                    times.push(start + (data.frames ? data.frames[f] : f) * frameDuration);
                 }
                 var end = times[times.length - 1];
                 stRemoveKeysInRange(position, start, end);
                 stRemoveKeysInRange(rotation, start, end);
                 position.setValuesAtTimes(times, data.positions);
                 rotation.setValuesAtTimes(times, data.rotations);
-                stSetLinearKeys(position);
-                stSetLinearKeys(rotation);
+                stSetLinearKeys(position,start,end);
+                stSetLinearKeys(rotation,start,end);
+                if (payload.markers && data.hits) {
+                    var mp=layer.property('ADBE Marker');
+                    for (var h=0;h<data.hits.length;h++) {
+                        var when=start+data.hits[h]*frameDuration;
+                        if (mp.numKeys && Math.abs(mp.keyTime(mp.nearestKeyIndex(when))-when)<0.00001) continue;
+                        mp.setValueAtTime(when,new MarkerValue('Settle hit'));
+                        marked++;
+                    }
+                }
 
                 if (payload.motionBlur === true) {
                     try { layer.motionBlur = true; } catch (blurError) {}
@@ -882,9 +1051,93 @@ function settleBake(payloadJson) {
             app.endUndoGroup();
         }
 
-        return stJSON({ ok: true, layers: layerCount, keys: totalKeys });
+        if(payload.copy && payload.openCopy && comp.openInViewer) { comp.openInViewer(); comp.time=start; }
+        return stJSON({ ok: true, name: comp.name, marked: marked, layers: layerCount, keys: totalKeys });
     } catch (err) {
-        try { app.endUndoGroup(); } catch (e) {}
         return stFail(err.toString());
     }
+}
+
+function settleSelect(json) {
+    try {
+        var comp=stActiveComp(), request=stParseJSON(json);
+        if (!comp || (comp.id && comp.id!==request.id)) return stFail('Refresh the composition first.');
+        var layer=comp.layer(request.index);
+        if (!layer || layer.name!==request.name || layer.locked) return stFail('Refresh or unlock the layer first.');
+        var sel=comp.selectedLayers;
+        for(var i=0;i<sel.length;i++) sel[i].selected=false;
+        layer.selected=true;
+        return stJSON({ok:true});
+    } catch(err) { return stFail(err.toString()); }
+}
+
+// A self-contained lesson built from native, individually editable type layers.
+function settleLesson(json) {
+    try {
+        if(!app.project) return stFail('Open a project first.');
+        var specs=stParseJSON(json), word='DROP';
+        app.beginUndoGroup('Settle: create type exercise');
+        try {
+            var comp=app.project.items.addComp('Settle - Type drop',960,540,1,4,30);
+            comp.bgColor=[0.075,0.08,0.10];
+            for(var i=3;i>=0;i--){
+                var layer=comp.layers.addText(word.charAt(i)), s=specs[i];
+                var source=layer.property('ADBE Text Properties').property('ADBE Text Document');
+                var doc=source.value;
+                doc.fontSize=180; doc.applyFill=true;
+                doc.fillColor=[parseInt(s.color.substr(1,2),16)/255,parseInt(s.color.substr(3,2),16)/255,parseInt(s.color.substr(5,2),16)/255];
+                source.setValue(doc);
+                var r=layer.sourceRectAtTime(0,false), tr=stTransform(layer);
+                tr.property('ADBE Anchor Point').setValue([r.left+r.width/2,r.top+r.height/2]);
+                tr.property('ADBE Position').setValue([s.x,s.y]);
+                tr.property('ADBE Rotate Z').setValue(s.angle);
+                stSetBodyConfig(layer,stNormaliseBodyConfig(s));
+            }
+            comp.openInViewer();
+        } finally { app.endUndoGroup(); }
+        return stJSON({ok:true});
+    } catch(err) { return stFail(err.toString()); }
+}
+
+// Build lessons with native, editable shape paths. Resolve links after insertion
+// because AE inserts each new layer at the top of the stack.
+function settleLab(json) {
+    try {
+        if(!app.project) return stFail('Open a project first.');
+        var lesson=stParseJSON(json), specs=lesson.bodies, made=[], i;
+        if(!specs || !specs.length) return stFail('Choose an exercise.');
+        app.beginUndoGroup('Settle: create practice scene');
+        try {
+            var comp=app.project.items.addComp('Settle - '+lesson.name,960,540,1,4,30);
+            comp.bgColor=[0.075,0.08,0.10];
+            for(i=specs.length-1;i>=0;i--){
+                var s=specs[i], layer=comp.layers.addShape();
+                var root=layer.property('ADBE Root Vectors Group');
+                var round=s.shape==='circle';
+                var path=root.addProperty(round?'ADBE Vector Shape - Ellipse':'ADBE Vector Shape - Rect');
+                path.property(round?'ADBE Vector Ellipse Size':'ADBE Vector Rect Size').setValue([s.width,s.height]);
+                var fill=root.addProperty('ADBE Vector Graphic - Fill');
+                fill.property('ADBE Vector Fill Color').setValue([parseInt(s.color.substr(1,2),16)/255,parseInt(s.color.substr(3,2),16)/255,parseInt(s.color.substr(5,2),16)/255,1]);
+                if(/^(float|sensor|portal|vertical|horizontal)$/.test(s.effect))fill.property('ADBE Vector Fill Opacity').setValue(35);
+                var tr=stTransform(layer);
+                tr.property('ADBE Anchor Point').setValue([0,0]);
+                tr.property('ADBE Position').setValue([s.x,s.y]);
+                tr.property('ADBE Rotate Z').setValue(s.angle||0);
+                layer.name=s.name;
+                made[i]=layer;
+            }
+            for(i=0;i<specs.length;i++){
+                var cfg=stNormaliseBodyConfig(specs[i]);
+                if(cfg.target)cfg.target=made[cfg.target-1].id || -made[cfg.target-1].index;
+                stSetBodyConfig(made[i],cfg);
+                made[i].selected=i===0;
+            }
+            comp.openInViewer();
+        } finally { app.endUndoGroup(); }
+        return stJSON({ok:true});
+    } catch(err) {return stFail(err.toString());}
+}
+function settleSelection(){
+    var c=stActiveComp();
+    return stJSON({ok:true,key:c?stSelectionKey(c):''});
 }

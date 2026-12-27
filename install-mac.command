@@ -1,107 +1,66 @@
 #!/bin/bash
-#
-# Settle - macOS installer
-# Crit Studio
-#
-# Double-click this file. It copies the panel into the CEP extensions folder,
-# turns on unsigned-extension loading, strips the download quarantine flag, and
-# checks the result. Nothing here needs sudo and nothing leaves your machine.
-
-set -uo pipefail
-
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DEST="$HOME/Library/Application Support/Adobe/CEP/extensions"
-NAME="settle"
-
-echo ""
-echo "  Settle 0.2.2 - installer"
-echo "  ------------------------"
-echo ""
-
-# --- find the extension folder, whatever depth the unzip left it at ----------
-
-SRC=""
-for candidate in "$HERE/$NAME" "$HERE" "$HERE/$NAME/$NAME"; do
-  if [ -f "$candidate/CSXS/manifest.xml" ]; then SRC="$candidate"; break; fi
-done
-
-if [ -z "$SRC" ]; then
-  echo "  Could not find CSXS/manifest.xml near this script."
-  echo "  Keep install-mac.command next to the 'settle' folder and run it again."
-  echo ""
-  read -n 1 -s -r -p "  Press any key to close."
+set -eu
+cd "$(dirname "$0")"
+base="$HOME/Library/Application Support/Adobe/CEP"
+extensions="$base/extensions"
+target="$extensions/settle-classroom"
+pkg=Settle-Classroom.zxp
+expected=bc06a1780083ce5b5aea29f6652fcc355b5c85d7c53b94b4b135cb26b5c7231c
+bundle_id() {
+  local file="$1/CSXS/manifest.xml"
+  [ -f "$file" ] && [ ! -L "$file" ] && [ ! -L "$1/CSXS" ] || return 1
+  /usr/bin/xmllint --nonet --xpath 'string(/ExtensionManifest/@ExtensionBundleId)' "$file" 2>/dev/null
+}
+[ -f "$pkg" ] && [ "$(/usr/bin/shasum -a 256 "$pkg" | cut -d ' ' -f1)" = "$expected" ] || {
+  echo 'Missing or damaged package. Extract the full Settle 0.6.0 ZIP again.' >&2
   exit 1
-fi
-
-echo "  Source:  $SRC"
-echo "  Target:  $DEST/$NAME"
-echo ""
-
-# --- copy ---------------------------------------------------------------------
-
-mkdir -p "$DEST"
-
-if [ -d "$DEST/$NAME" ]; then
-  echo "  Replacing the existing install."
-  rm -rf "$DEST/$NAME"
-fi
-
-# Copy the contents, not the wrapper, so we never end up with settle/settle.
-mkdir -p "$DEST/$NAME"
-cp -R "$SRC/." "$DEST/$NAME/"
-
-# Development leftovers have no business in an install.
-rm -f "$DEST/$NAME/test_host.js" "$DEST/$NAME/test_physics.js"
-rm -rf "$DEST/$NAME/node_modules"
-
-if [ -f "$DEST/$NAME/CSXS/manifest.xml" ]; then
-  echo "  Copied."
-else
-  echo "  Copy failed. manifest.xml is not where it should be."
-  read -n 1 -s -r -p "  Press any key to close."
-  exit 1
-fi
-
-# --- quarantine ---------------------------------------------------------------
-
-xattr -dr com.apple.quarantine "$DEST/$NAME" 2>/dev/null
-echo "  Quarantine flag cleared."
-
-# --- debug mode ---------------------------------------------------------------
-#
-# Written as a string, not an integer. The integer form is the usual one-liner
-# people copy and some CEP builds ignore it, so the flag reads as set while
-# doing nothing.
-
-for v in 9 10 11 12; do
-  defaults write "com.adobe.CSXS.$v" PlayerDebugMode -string 1 2>/dev/null
+}
+mkdir -p "$extensions"
+stage=$(mktemp -d "$base/settle-install.XXXXXX")
+/usr/bin/unzip -q "$pkg" -d "$stage"
+[ "$(bundle_id "$stage")" = com.critstudio.settle.classroom ]
+[ -s "$stage/client/index.html" ] && [ -s "$stage/host/index.jsx" ] || exit 1
+old=()
+for dir in "$extensions"/*; do
+  [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+  case "$(bundle_id "$dir" || true)" in
+    com.critstudio.settle|com.critstudio.settle.classroom) old+=("$dir");;
+  esac
 done
-killall cfprefsd 2>/dev/null
-
-OK=""
-for v in 12 11 10 9; do
-  if [ "$(defaults read "com.adobe.CSXS.$v" PlayerDebugMode 2>/dev/null)" = "1" ]; then
-    OK="$OK $v"
+if [ -e "$target" ] || [ -L "$target" ]; then
+  if [ -L "$target" ] || [ "$(bundle_id "$target" || true)" != com.critstudio.settle.classroom ]; then
+    echo 'Unrecognized destination. Existing extensions left untouched.' >&2
+    exit 1
   fi
-done
-
-if [ -n "$OK" ]; then
-  echo "  Unsigned extensions enabled for CSXS:$OK"
-else
-  echo "  Warning: could not confirm the debug flag. See the README."
 fi
-
-# --- done ---------------------------------------------------------------------
-
-echo ""
-echo "  Installed."
-echo ""
-echo "  Now quit After Effects completely with Cmd+Q, reopen it, and look under"
-echo "  Window > Extensions > Settle. Some AE builds call the menu"
-echo "  Window > Extensions (Legacy)."
-echo ""
-echo "  If it does not appear, run this and send the output:"
-echo "  grep -i settle \"\$HOME/Library/Logs/CSXS/\"CEP*-AEFT.log"
-echo ""
-read -n 1 -s -r -p "  Press any key to close."
-echo ""
+backup=''
+restore_settle() {
+  local status=$?
+  trap - EXIT
+  if [ "$status" -ne 0 ] && [ -d "$backup" ]; then
+    echo "Upgrade failed. Restoring previous versions from $backup" >&2
+    for saved in "$backup"/*; do
+      [ -d "$saved" ] || continue
+      original="$extensions/${saved##*/}"
+      if [ ! -e "$original" ] && [ ! -L "$original" ]; then
+        mv "$saved" "$original" || echo "Restore manually from $saved" >&2
+      else
+        echo "Previous version retained at $saved" >&2
+      fi
+    done
+  fi
+  exit "$status"
+}
+trap restore_settle EXIT
+trap 'exit 1' HUP INT TERM
+if [ "${#old[@]}" -gt 0 ]; then
+  backup=$(mktemp -d "$base/settle-backup.XXXXXX")
+  for dir in "${old[@]}"; do
+    mv "$dir" "$backup/"
+  done
+  echo "Previous Settle panels removed from CEP and backed up at $backup"
+fi
+[ ! -e "$target" ] && [ ! -L "$target" ] || exit 1
+mv "$stage" "$target"
+trap - EXIT HUP INT TERM
+echo 'Settle Classroom 0.6.0 installed. Restart After Effects and choose Window > Extensions > Settle Classroom.'

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ExtensionManifest xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                   ExtensionBundleId="com.critstudio.settle"
-                   ExtensionBundleName="Settle"
-                   ExtensionBundleVersion="0.2.2"
+                   ExtensionBundleId="com.critstudio.settle.classroom"
+                   ExtensionBundleName="Settle Classroom"
+                   ExtensionBundleVersion="0.6.0"
                    Version="9.0">
 
   <ExtensionList>
-    <Extension Id="com.critstudio.settle.panel" Version="0.2.2"/>
+    <Extension Id="com.critstudio.settle.classroom.panel" Version="0.6.0"/>
   </ExtensionList>
 
   <ExecutionEnvironment>
@@ -25,7 +25,7 @@
   </ExecutionEnvironment>
 
   <DispatchInfoList>
-    <Extension Id="com.critstudio.settle.panel">
+    <Extension Id="com.critstudio.settle.classroom.panel">
       <DispatchInfo>
         <Resources>
           <MainPath>./client/index.html</MainPath>
@@ -39,7 +39,7 @@
         </Lifecycle>
         <UI>
           <Type>Panel</Type>
-          <Menu>Settle</Menu>
+          <Menu>Settle Classroom</Menu>
           <Geometry>
             <Size>
               <Height>640</Height>

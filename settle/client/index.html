@@ -1,253 +1,76 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Settle</title>
-<link rel="stylesheet" href="css/style.css">
-</head>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settle · CRIT Studio</title><link rel="stylesheet" href="css/style.css"></head>
 <body>
-
-<header class="topbar">
-  <div>
-    <div class="brand">Settle <span class="version">0.2.2</span></div>
-    <div class="tagline">Simple 2D physics for After Effects</div>
-  </div>
-  <button id="refresh" class="icon-button" title="Refresh composition and selection" aria-label="Refresh">↻</button>
-</header>
-
-<nav class="tabs" role="tablist" aria-label="Settle tools">
-  <button class="tab is-on" role="tab" data-panel="bodies" aria-selected="true"><span>1</span>Bodies</button>
-  <button class="tab" role="tab" data-panel="simulate" aria-selected="false"><span>2</span>Simulate</button>
-  <button class="tab" role="tab" data-panel="clean" aria-selected="false"><span>3</span>Clean</button>
-</nav>
-
-<div id="notice" class="notice" hidden></div>
-
+<aside hidden id="guide">
+<div class="bar"><strong>Settle Classroom</strong><button id="dismiss">Close</button></div><label>Appearance<select id="appearance"><option value="auto">Match After Effects</option><option value="28">Darkest</option><option value="49">Dark</option><option value="232">Light</option></select></label><strong>Start with a four-second drop</strong>
+<p>In AE, select visible 2D artwork. Choose Move and apply it. The comp floor catches it. For a ramp, apply Fixed to a rotated rectangle. Follow AE lets keyed layers push others.</p>
+<p>Select a scene row to edit it. Pick a preset, adjust Edit bounds, then Update. The contact list jumps to the first touch. Use the same collision group or Everyone. Free bodies collide without a tether.</p><p>Each text layer moves as a block. Use separate layers for independent letters. Try the type exercise and change just the bounce. Watch how the spacing of the dots changes.</p>
+<p>Drag blue numbers sideways or click to type. Hold Shift for larger steps. The small diamonds show impacts. Click the ruler to scrub.</p><p>Preview draws collision shapes. Use Bake to write editable Position and Rotation keys. Press U in AE to inspect them. The first frame is 0.</p>
+<div id="labPicker"><label>Exercise<select id="lab"></select></label><button id="lesson">Create editable AE comp</button></div>
+<p>Settle 0.6.0 · CRIT Studio<br>Ideated and created by Kamalanarayanan<br>kamalgeek92@gmail.com</p></aside>
+<div id="notice" role="status" hidden></div>
 <main>
-  <section id="bodies" class="panel is-on">
-    <div class="comp-card">
-      <div>
-        <div class="eyebrow">Current composition</div>
-        <div id="comp-name" class="comp-name">No composition</div>
-        <div id="selection-summary" class="muted">Open a composition and select one or more layers.</div>
-      </div>
-    </div>
+<section id="viewer">
+<div class="bar" id="compBar"><button class="tabTitle" id="mode" aria-expanded="true" title="Collapse or expand the preview">Preview</button><span id="compIcon" aria-hidden="true"></span><select id="example" aria-label="Exercise"><option>Type drop</option><option>Material test</option><option>Pendulum</option><option>Surface lab</option><option>Touch to release</option><option>Float tank</option><option>Portal pair</option><option>Linked letters</option></select><strong id="comp"></strong><button id="refresh" class="icon" title="Refresh from After Effects" aria-label="Refresh"></button><button id="help" aria-expanded="false" aria-controls="guide">Guide</button></div>
+<div id="stage"><canvas aria-label="Physics preview"></canvas><div id="empty">Select artwork in AE and apply Move. Or open Guide to create an exercise.</div></div>
+<div class="bar transport">
+<output id="time" title="Time from simulation start">0:00:00:00</output>
+<div class="buttons"><button id="first" class="icon" title="First frame" aria-label="First frame"></button><button id="prev" class="icon" title="Previous frame" aria-label="Previous frame"></button><button id="play" class="icon" title="Play or pause" aria-label="Play or pause"></button><button id="next" class="icon" title="Next frame" aria-label="Next frame"></button><button id="last" class="icon" title="Last frame" aria-label="Last frame"></button></div>
+<select aria-label="Playback speed" id="speed"><option value=".25">¼×</option><option value=".5">½×</option><option selected value="1">1×</option></select>
+<span id="rate"></span></div>
+<div class="bar tools"><label><input id="trails" type="checkbox" checked> Trails</label><button id="hit" title="Jump to the next impact">Next hit</button><button id="ghost" title="Compare against this simulation">Keep take</button><button class="primary" id="preview">Preview</button></div>
+</section>
+<section id="timeline">
+<div class="bar"><span class="tabTitle">Scene layers</span><span id="count"></span><span id="frameLabel"></span><button class="icon" id="fold" aria-label="Collapse scene layers" aria-expanded="true" title="Collapse or expand layers"></button></div>
+<div id="tracks"><div id="ruler"><div class="columns"><span>Layer</span><span>Role</span><span>Preset</span></div><div id="ticks"><div id="marks"></div><input id="seek" aria-label="Preview frame" type="range" min="0" max="0" value="0"></div></div>
+<div id="list"></div></div>
+<details id="collisions"><summary>Contacts <span id="contactCount"></span></summary><div id="contacts"></div></details>
+<p id="info"></p>
+</section>
+<section id="panel">
+<nav><button class="on">Layers</button><button>World</button><button>Bake</button></nav>
+<article id="layers">
+<div class="bar selected"><span>Properties</span><strong id="selection">AE selection</strong><button id="remove" title="Remove physics from the AE selection">Remove role</button></div>
+<div class="segments"><button data-role="dynamic">Move</button><button data-role="static">Fixed</button><button data-role="kinematic">Follow AE</button></div>
+<p id="hint" class="tip"></p>
+<div class="pair"><label><span id="kind">Motion preset</span><select id="preset"></select></label><label>Collider<select id="shape"><option value="box">Box</option><option value="circle">Circle</option><option value="mask">Mask hull</option></select></label></div>
+<p id="shapeHint"></p>
+<div class="row" id="favorites"><button id="savePreset">Save preset</button><button id="restore">Reset preset</button><button id="forget" hidden>Forget</button></div>
+<div id="saveForm" hidden><input id="title" placeholder="My preset name" maxlength="32" aria-label="Preset name"><button id="confirmSave">Save</button></div>
+<details id="bounds"><summary>Edit bounds</summary>
+<p>Drag the outline to offset it. Drag the corner to resize. Artwork stays in place.</p>
+<div class="pair" id="sizes"></div><button id="fit">Fit artwork</button></details>
+<details open id="interaction"><summary>Interaction</summary><div class="pair"><label>Collide with<select id="channel"><option value="0">Everyone</option><option value="1">A + everyone</option><option value="2">B + everyone</option><option value="3">C + everyone</option></select></label>
+<label id="connect">Connection<select id="link"><option value="free">Free</option><option value="rod">Rigid tether</option><option value="spring">Spring</option><option value="trigger">Release on hit</option></select></label>
+<label id="surface">Response<select id="effect"><option value="solid">Solid</option><option value="brake">Brake</option><option value="boost">Bumper</option><option value="belt">Conveyor</option><option value="float">Float zone</option><option value="vertical">Vertical fan</option><option value="horizontal">Side fan</option><option value="sensor">Cue sensor</option><option value="portal">Portal</option></select></label></div>
+<label id="destination">Connect to<select id="target"></select></label><p id="linkHelp" class="tip"></p>
+<div id="pins" class="pair"></div><div id="response"></div><div id="sliders"></div>
+</details><div id="motion"><details open><summary>Timing</summary><div class="pair"><label>Release · frame<input id="delay" type="number" min="0" max="3600" value="0"></label><label id="staggerLabel">Stagger · frames<input id="stagger" type="number" min="0" max="3600" value="0"></label></div>
+<label><input id="fixedRotation" type="checkbox"> Keep angle fixed</label>
+</details><details><summary>Launch &amp; spin</summary><div class="pair" id="launch"></div>
 
-    <div class="onboarding">
-      <span>① Select layers</span><i></i><span>② Choose behavior</span><i></i><span>③ Apply</span>
-    </div>
+</details></div>
+<details id="advanced"><summary>Material settings</summary><div class="pair" id="fine"></div><button id="seed">New variation</button></details>
 
-    <div class="section">
-      <div class="section-title">How should the selected layer behave?</div>
-      <div class="role-grid" role="radiogroup" aria-label="Body behavior">
-        <button class="role is-on" data-role="dynamic">
-          <span class="role-icon dynamic-icon">●</span>
-          <strong>Dynamic</strong>
-          <small>Moves and collides</small>
-        </button>
-        <button class="role" data-role="static">
-          <span class="role-icon static-icon">■</span>
-          <strong>Passive</strong>
-          <small>Fixed floor or wall</small>
-        </button>
-        <button class="role" data-role="kinematic">
-          <span class="role-icon kine-icon">◆</span>
-          <strong>Kinematic</strong>
-          <small>AE animation pushes bodies</small>
-        </button>
-      </div>
-      <p id="role-help" class="help">Dynamic bodies are controlled by physics.</p>
-    </div>
 
-    <div id="material-section" class="section">
-      <div class="section-head">
-        <div class="section-title">Choose a feel</div>
-        <div id="preset-count" class="muted">8 presets</div>
-      </div>
-      <div class="preset-grid" role="radiogroup" aria-label="Material preset">
-        <button class="preset is-on" data-preset="balloon"><span class="swatch balloon"></span><strong>Balloon</strong><small>Floats and bounces</small></button>
-        <button class="preset" data-preset="rubber"><span class="swatch rubber"></span><strong>Rubber</strong><small>Light and springy</small></button>
-        <button class="preset" data-preset="plastic"><span class="swatch plastic"></span><strong>Plastic</strong><small>Everyday object</small></button>
-        <button class="preset" data-preset="metal"><span class="swatch metal"></span><strong>Metal</strong><small>Heavy with low bounce</small></button>
-        <button class="preset" data-preset="wood"><span class="swatch wood"></span><strong>Wood</strong><small>Firm with grip</small></button>
-        <button class="preset" data-preset="ice"><span class="swatch ice"></span><strong>Ice</strong><small>Very slippery</small></button>
-        <button class="preset" data-preset="foam"><span class="swatch foam"></span><strong>Foam</strong><small>Very light and soft</small></button>
-        <button class="preset" data-preset="cardboard"><span class="swatch cardboard"></span><strong>Cardboard</strong><small>Light with friction</small></button>
-      </div>
-      <div class="personality-control">
-        <div>
-          <strong>Natural motion</strong>
-          <small id="natural-motion-help">Smooth air drift and wobble</small>
-        </div>
-        <input id="natural-motion" type="range" min="0" max="1" step="0.05">
-        <output id="natural-motion-out"></output>
-        <button id="new-variation" class="mini-button" title="Create a different repeatable variation">New variation</button>
-      </div>
-    </div>
-
-    <details id="body-advanced" class="advanced">
-      <summary>Advanced body settings <span>Optional</span></summary>
-      <div class="advanced-body">
-        <label class="field">
-          <span>Collision shape</span>
-          <select id="shape">
-            <option value="box">Box / layer bounds</option>
-            <option value="circle">Circle</option>
-          </select>
-        </label>
-        <label class="field"><span>Density <small>collision weight</small></span><input id="density" type="number" min="0.01" max="20" step="0.05"></label>
-        <label class="field"><span>Bounciness</span><input id="bounce" type="range" min="0" max="1" step="0.01"><output id="bounce-out"></output></label>
-        <label class="field"><span>Friction</span><input id="friction" type="range" min="0" max="1" step="0.01"><output id="friction-out"></output></label>
-        <label class="field"><span>Air resistance</span><input id="air-drag" type="range" min="0" max="0.15" step="0.005"><output id="air-drag-out"></output></label>
-        <label class="field"><span>Gravity scale <small>negative floats up</small></span><input id="gravity-scale" type="number" min="-3" max="5" step="0.05"></label>
-        <label class="field"><span>Variation seed <small>preview-safe</small></span><input id="variation-seed" type="number" min="1" max="999999" step="1" value="1337"></label>
-        <div class="field-pair">
-          <label><span>Start velocity X</span><input id="velocity-x" type="number" step="10" value="0"></label>
-          <label><span>Start velocity Y</span><input id="velocity-y" type="number" step="10" value="0"></label>
-        </div>
-        <label class="field"><span>Start spin <small>°/second</small></span><input id="angular-velocity" type="number" step="10" value="0"></label>
-        <label class="check"><input id="fixed-rotation" type="checkbox"><span>Keep upright</span></label>
-      </div>
-    </details>
-
-    <button id="apply-body" class="primary large">Apply Balloon to selected</button>
-    <button id="remove-body" class="text-button">Remove physics from selected</button>
-
-    <div class="section assigned-section">
-      <div class="section-head">
-        <div class="section-title">Scene bodies</div>
-        <div id="body-count" class="muted">0 configured</div>
-      </div>
-      <div id="body-list" class="body-list">
-        <div class="empty">Configured layers will appear here.</div>
-      </div>
-    </div>
-  </section>
-
-  <section id="simulate" class="panel">
-    <div class="hero">
-      <div class="hero-icon">▶</div>
-      <div>
-        <strong>Preview before baking</strong>
-        <p>Settle simulates configured bodies here first. Your After Effects layers stay untouched until you click Bake.</p>
-      </div>
-    </div>
-
-    <div class="preview-wrap">
-      <canvas id="preview" width="640" height="360" aria-label="Physics preview"></canvas>
-      <div id="preview-empty" class="preview-empty">Configure at least one Dynamic body and one collider.</div>
-    </div>
-    <div class="transport">
-      <button id="play-preview" class="icon-button" disabled aria-label="Play preview">▶</button>
-      <input id="preview-frame" type="range" min="0" max="1" step="1" value="0" disabled>
-      <output id="preview-time">0:00</output>
-    </div>
-
-    <div class="simulation-actions">
-      <button id="run-preview" class="primary large">Preview physics</button>
-      <button id="bake" class="secondary large" disabled>Bake to keyframes</button>
-    </div>
-    <div id="simulation-summary" class="result"></div>
-
-    <details class="advanced">
-      <summary>World and quality settings <span>Advanced</span></summary>
-      <div class="advanced-body">
-        <label class="field"><span>Duration</span>
-          <select id="duration-mode">
-            <option value="workarea">Composition work area</option>
-            <option value="remaining">Current time to work-area end</option>
-          </select>
-        </label>
-        <label class="field"><span>Gravity <small>px/s²</small></span><input id="gravity" type="number" min="0" max="10000" step="10" value="981"></label>
-        <label class="field"><span>Horizontal wind <small>px/s²</small></span><input id="wind" type="number" min="-5000" max="5000" step="10" value="0"></label>
-        <label class="field"><span>Solver quality</span>
-          <select id="quality">
-            <option value="2">Fast · 2 substeps</option>
-            <option value="4" selected>Balanced · 4 substeps</option>
-            <option value="8">High · 8 substeps</option>
-          </select>
-        </label>
-        <label class="field"><span>Composition walls</span>
-          <select id="walls">
-            <option value="none">None</option>
-            <option value="floor">Floor only</option>
-            <option value="all">All four sides</option>
-          </select>
-        </label>
-        <label class="check"><input id="motion-blur" type="checkbox" checked><span>Enable motion blur on baked layers</span></label>
-      </div>
-    </details>
-
-    <div class="tip"><strong>Example:</strong> Apply <b>Passive</b> to a box, apply <b>Balloon</b> + <b>Dynamic</b> to another layer, then preview. The balloon floats upward and reacts when it hits the box.</div>
-  </section>
-
-  <section id="clean" class="panel">
-    <div class="hero">
-      <div class="hero-icon">◇</div>
-      <div>
-        <strong>Clean baked animation</strong>
-        <p>Remove unnecessary keyframes while keeping the motion visually close to the simulation.</p>
-      </div>
-    </div>
-
-    <div class="section">
-      <div class="section-title">Selected layers</div>
-      <label class="quality-slider">
-        <span>Accurate</span>
-        <input id="cleanup-strength" type="range" min="0" max="4" step="1" value="1">
-        <span>Fewer keys</span>
-      </label>
-      <div id="cleanup-label" class="choice-summary">Balanced · approximately 1 px tolerance</div>
-
-      <div class="property-checks">
-        <label class="check-card"><input id="reduce-position" type="checkbox" checked><span>Position</span></label>
-        <label class="check-card"><input id="reduce-rotation" type="checkbox" checked><span>Rotation</span></label>
-        <label class="check-card"><input id="reduce-scale" type="checkbox"><span>Scale</span></label>
-      </div>
-      <label class="check"><input id="smooth" type="checkbox" checked><span>Create editable smooth curves</span></label>
-      <button id="run-clean" class="primary large">Clean selected layers</button>
-    </div>
-    <div id="clean-summary" class="result"></div>
-    <div id="clean-list" class="body-list"></div>
-
-    <details class="advanced">
-      <summary>Layer safety check <span>Optional</span></summary>
-      <div class="advanced-body">
-        <p class="help">Checks for expressions, separated dimensions, 3D layers, existing keys, and off-centre anchor points.</p>
-        <button id="run-audit" class="secondary">Check selected layers</button>
-        <div id="audit-list" class="body-list compact"></div>
-      </div>
-    </details>
-  </section>
-</main>
-
-<footer class="studio-footer">
-  <button id="open-about" class="studio-signature" type="button" aria-haspopup="dialog" aria-controls="about-overlay">
-    <span class="studio-mark" aria-hidden="true"><i></i><i></i></span>
-    <span>A product of <strong>CRIT Studio</strong></span>
-    <span class="about-link">About</span>
-  </button>
-</footer>
-
-<div id="about-overlay" class="about-overlay" role="dialog" aria-modal="true" aria-labelledby="about-title" hidden>
-  <section class="about-card" tabindex="-1">
-    <button id="close-about" class="about-close" type="button" aria-label="Close About">×</button>
-    <div class="about-monogram" aria-hidden="true">CS</div>
-    <div class="about-kicker">Settle · 2D physics for After Effects</div>
-    <h2 id="about-title">CRIT Studio</h2>
-    <p class="about-product">A product of CRIT Studio</p>
-    <div class="about-details">
-      <p><span>Ideated &amp; created by</span><strong>Kamalanarayanan</strong></p>
-      <p><span>Contact</span><a href="mailto:kamalgeek92@gmail.com">kamalgeek92@gmail.com</a></p>
-    </div>
-    <p class="about-rights">All rights reserved by CRIT Studio.</p>
-  </section>
-</div>
-
-<script src="js/CSInterface.js"></script>
-<script src="js/matter.min.js"></script>
-<script src="js/physics.js"></script>
-<script src="js/main.js"></script>
-</body>
-</html>
+</article>
+<article hidden id="world"><details open><summary>Environment</summary>
+<div class="pair"><label>Gravity direction<select id="direction"><option>Down</option><option>Up</option><option>Left</option><option>Right</option></select></label><label>Edges<select id="walls"><option value="all">All sides</option><option value="floor">Floor only</option><option value="none">Open</option><option value="custom">Custom</option></select></label></div>
+<div id="edges" hidden><label><input type="checkbox" value="T" checked>Top</label><label><input type="checkbox" value="B" checked>Bottom</label><label><input type="checkbox" value="L" checked>Left</label><label><input type="checkbox" value="R" checked>Right</label></div><div id="forces"></div>
+<p>Set gravity to zero for drift. Negative wind pushes left. A balloon rises against gravity.</p>
+</details><details open><summary>Simulation</summary><div class="pair"><label>Precision<select id="substeps"><option value="2">Fast</option><option value="4" selected>Normal</option><option value="8">Fine</option><option value="12">Finest</option></select></label><label>Simulate<select id="durationMode"><option value="workarea">Work area</option><option value="remaining">From playhead</option></select></label></div>
+<p>Use Fine for small, fast objects. Begin with a short work area and leave space between layers.</p>
+</details><button id="reset">Reset world</button></article>
+<article hidden id="bake">
+<div class="bar"><strong id="estimate"></strong></div><details open><summary>Keyframes</summary>
+<label>Key density<select id="tolerance"><option value="0">Every frame</option><option value=".5">Light · 0.5 px / 0.25°</option><option value="2">Sparse · 2 px / 1°</option></select></label>
+<p>Reduced tracks keep impact frames. Tolerances refer to sampled Position and Rotation before AE interpolation.</p>
+</details><details open><summary>Output</summary><label><input type="checkbox" id="markers" checked> Add hit markers for sound</label>
+<label><input type="checkbox" id="blur"> Enable motion blur</label>
+<label><input type="checkbox" id="copy" checked> Bake to a duplicate comp</label>
+<p id="warning"></p></details><button id="write" class="primary">Bake to keyframes</button>
+<p id="result"></p></article>
+<div id="actionBar"><button class="primary" id="apply">Apply to AE selection</button></div></section></main>
+<script src="js/CSInterface.js"></script><script src="js/matter.min.js"></script><script src="js/physics.js"></script><script src="js/library.js"></script><script src="js/panel.js"></script><script src="js/main.js"></script></body></html>

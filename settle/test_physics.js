@@ -76,7 +76,7 @@ console.log('\n1. Dynamic and Passive collision');
 let result = physics.simulate(base({ bodies: [dynamic({ bounce: 0.7 }), passive()] }));
 let ball = result.bodies[0];
 let maxY = Math.max.apply(null, ball.positions.map(p => p[1]));
-check('returns one sample per frame plus the initial state', ball.positions.length === 61, ball.positions.length + ' samples');
+check('returns one sample per visible frame, excluding the out point', ball.positions.length === 60, ball.positions.length + ' samples');
 check('Passive floor stops the Dynamic body', maxY < 412, 'lowest centre ' + maxY.toFixed(2));
 check('the collision produces a bounce', ball.positions[ball.positions.length - 1][1] < maxY - 10);
 
@@ -177,6 +177,30 @@ const lightTargetX = plasticImpact.bodies[1].positions[plasticImpact.frameCount]
 check('Metal transfers more collision momentum than Plastic',
   metalTargetX > lightTargetX + 20,
   'metal target ' + metalTargetX.toFixed(2) + ', light target ' + lightTargetX.toFixed(2));
+
+
+const drop=physics.simulate(base({walls:'all',bodies:[dynamic({delay:10,angularVelocity:120,fixedRotation:true})]}));
+const d=drop.bodies[0];
+check('release holds ten frames then falls',d.positions[10][1]===50 && d.positions[11][1]>50);
+check('fixed rotation suppresses spin',d.angles.every(a=>a===0));
+check('records an impact at the comp floor',d.hits.length>0 && d.hits[0]>10);
+const sparse=physics.tracks(drop,.5)[0];
+check('sparse keys retain impact, first and last',sparse.frames.length<60 && sparse.frames[0]===0 && sparse.frames.at(-1)===59 && d.hits.every(f=>sparse.frames.includes(f)));
+let worst=0;
+for(let i=1;i<sparse.frames.length;i++){
+  let a=sparse.frames[i-1],z=sparse.frames[i];
+  for(let j=a;j<=z;j++){
+    const expected=d.positions[a][1]+(d.positions[z][1]-d.positions[a][1])*(j-a)/(z-a);
+    worst=Math.max(worst,Math.abs(d.positions[j][1]-expected));
+  }
+}
+check('linear sampled error within half a pixel',worst<=.5);
+const hanging=physics.simulate(base({bodies:[dynamic({link:'rod',x:100,y:120,pinX:120,pinY:-80})]}));
+check('pendulum preserves radius',hanging.bodies[0].positions.every(([x,y])=>Math.abs(Math.hypot(x-220,y-40)-Math.hypot(120,80))<1));
+const hull=physics.simulate(base({bodies:[dynamic({shape:'mask',angle:90,offsetX:15,offsetY:0,mask:[{x:0,y:0},{x:60,y:0},{x:0,y:60},{x:12,y:10}]})]}));
+check('mask uses convex boundary',hull.bodies[0].vertices.length===3);
+const anchor=physics.tracks(hull,0)[0].positions[0];
+check('hull centroid preserves rotated layer anchor',Math.abs(anchor[0]-250)<.001 && Math.abs(anchor[1]-35)<.001);
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed\n');
 process.exit(fail ? 1 : 0);
